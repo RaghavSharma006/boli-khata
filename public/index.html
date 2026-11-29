@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Boli Khata — Voice Bookkeeping</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <h1>🗣️ Boli Khata</h1>
+  <p class="sub">Bolo. Record ho gaya. — Speak. It's recorded.</p>
+
+  <div class="lang-row">
+    <label for="lang">Language:</label>
+    <select id="lang">
+      <option value="hi-IN">हिन्दी (Hindi)</option>
+      <option value="pa-IN">ਪੰਜਾਬੀ (Punjabi)</option>
+      <option value="en-IN">English</option>
+    </select>
+    <label class="voice-toggle"><input type="checkbox" id="speakBack" checked> Speak back</label>
+  </div>
+
+  <button id="mic" aria-label="Tap and speak">🎙️<span>Tap &amp; Speak</span></button>
+  <p id="heard" class="heard">Try: “Ramesh took 2 kg atta, 90 rupees, udhaar”</p>
+  <p id="spoken" class="spoken"></p>
+
+  <div id="card" class="card hidden"></div>
+
+  <form id="typeForm">
+    <input id="typed" type="text" placeholder="Or type it here — e.g. Ramesh paid 100 rupees" autocomplete="off">
+    <button type="submit">Record</button>
+  </form>
+
+  <div class="actions">
+    <button id="summaryBtn">🔊 Morning summary</button>
+    <button id="seedBtn">Demo data</button>
+    <button id="resetBtn">Reset</button>
+  </div>
+
+  <h2>Who owes what (udhaar)</h2>
+  <ul id="dues"></ul>
+
+  <h2>Today's entries</h2>
+  <ul id="entries"></ul>
+
+  <p class="note">Prototype for HackOS × Wispr Flow Round 2. Voice uses your browser's built-in speech
+  recognition (Web Speech API) — no audio leaves the device except to the browser's recogniser.
+  Production target: Wispr Flow for noisy-shop, mixed-language recognition.</p>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
