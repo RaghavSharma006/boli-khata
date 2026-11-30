@@ -21,6 +21,51 @@ function save(db) {
 
 // --- Voice-command parsing (same rules as the browser client) ---
 const NUM_WORDS = { ek: 1, do: 2, teen: 3, chaar: 4, paanch: 5, ek: 1, sau: 100, hazar: 1000 };
+const DEVA_DIGITS = { '०': '0', '१': '1', '२': '2', '३': '3', '४': '4', '५': '5', '६': '6', '७': '7', '८': '8', '९': '9' };
+const HINDI_WORDS = [
+  [/रुपये|रुपए|रूपये|रूपए|रुपया/g, 'rupees'],
+  [/उधार|उधारी/g, 'udhaar'],
+  [/किलो/g, 'kg'],
+  [/ग्राम/g, 'g'],
+  [/लीटर/g, 'litre'],
+  [/पैकेट/g, 'packet'],
+  [/पीस/g, 'piece'],
+  [/दर्जन/g, 'dozen'],
+  [/लिया|ली/g, 'took'],
+  [/दिए|दिया/g, 'paid'],
+  [/कितना|कितने|बकाया/g, 'owe'],
+  [/नहीं|नही/g, 'no'],
+  [/रद्द|हटाओ/g, 'cancel'],
+  [/एक/g, '1'], [/दो/g, '2'], [/तीन/g, '3'], [/चार/g, '4'], [/पाँच|पांच/g, '5'],
+  [/छह/g, '6'], [/सात/g, '7'], [/आठ/g, '8'], [/नौ/g, '9'], [/दस/g, '10'],
+  [/बीस/g, '20'], [/तीस/g, '30'], [/चालीस/g, '40'], [/पचास/g, '50'], [/साठ/g, '60'],
+  [/सत्तर/g, '70'], [/अस्सी/g, '80'], [/नब्बे/g, '90'], [/सौ/g, '100'], [/हज़ार|हजार/g, '1000'],
+];
+function normalizeHindi(s) {
+  let out = s.replace(/[०-९]/g, d => DEVA_DIGITS[d]);
+  for (const [re, rep] of HINDI_WORDS) out = out.replace(re, rep);
+  return out;
+}
+const NUM_WORD_VALUES = { zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17, eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 };
+function numberWordsToNum(s) {
+  const words = s.trim().split(/\s+/);
+  let total = 0, current = 0, seen = false;
+  for (const w of words) {
+    if (w === 'hundred') { current = (current || 1) * 100; seen = true; }
+    else if (w === 'thousand') { total += (current || 1) * 1000; current = 0; seen = true; }
+    else if (w in NUM_WORD_VALUES) { current += NUM_WORD_VALUES[w]; seen = true; }
+    else return null;
+  }
+  if (!seen) return null;
+  return total + current;
+}
+function trailingNumberWords(t, before) {
+  const pre = t.split(before)[0].trim().split(/\s+/);
+  const run = [];
+  for (let i = pre.length - 1; i >= 0; i--) { const w = pre[i]; if (w in NUM_WORD_VALUES || w === 'hundred' || w === 'thousand') run.unshift(w); else break; }
+  return run.length ? numberWordsToNum(run.join(' ')) : null;
+}
+const NUM_WORD_RE = '(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|hundred|thousand)';
 function wordsToNum(s) {
   const m = s.match(/(\d+(?:\.\d+)?)/);
   if (m) return parseFloat(m[1]);
@@ -30,32 +75,59 @@ function wordsToNum(s) {
 // Parse a spoken sale: "Ramesh took 2 kg atta, 90 rupees, udhaar"
 // Returns {type:'sale', customer, item, qty, unit, amount, udhaar} or {type:'unknown'}
 function parseSale(text) {
-  const t = text.toLowerCase().replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
+  const t = normalizeHindi(text.toLowerCase()).replace(/[.,]/g, ' ').replace(/\s+/g, ' ').trim();
   // Amount = the number immediately before "rupees/rs" (NOT the first number — that's the qty).
   const amtMatch = t.match(/(\d+(?:\.\d+)?)\s*(?:rupees?|rs|rupay)\b/);
-  const amount = amtMatch ? parseFloat(amtMatch[1]) : null;
+  let amount = amtMatch ? parseFloat(amtMatch[1]) : null;
+  if (amount == null) amount = trailingNumberWords(t, /rupees?|rs|rupay/);
   // customer = first word (names are spoken first: "Ramesh took ...")
-  const nameMatch = t.match(/^([a-z]+)\b/);
+  const nameMatch = t.match(/^([a-z\u0900-\u097F]+)/);
   const customer = nameMatch ? nameMatch[1][0].toUpperCase() + nameMatch[1].slice(1) : null;
   const qtyMatch = t.match(/(\d+(?:\.\d+)?)\s*(kg|g|gram|grams|packet|packets|piece|pieces|litre|litres|l|dozen)\b/);
   const udhaar = /\budhaar\b|\bcredit\b|\budhar\b/.test(t);
   const paid = /\bpaid\b|\bcash\b|\bnakad\b/.test(t) && !udhaar;
-  // item = words between qty/unit (or "took") and the amount
+  // item = words between qty/unit (or "took") and the amount.
+  // Hindi word order puts the item before the verb ("2 kg atta took"), so try that first.
+  // If the amount was spoken as words, cut the amount words off first so the
+  // item match stops there ("atta ninety rupees" -> item "atta").
+  let itemText = t;
+  if (!amtMatch) {
+    const wm = t.match(new RegExp('(' + NUM_WORD_RE + '(?:\\s+' + NUM_WORD_RE + ')*)\\s*(?:rupees?|rs|rupay)\\b'));
+    if (wm) itemText = t.slice(0, wm.index).trim();
+  }
   let item = null;
-  const took = t.match(/(?:took|bought|liya|le)\s+(.+?)\s*(?:\d+\s*(?:rupees?|rs)|$)/);
-  if (took) item = took[1].replace(/^\d+\s*(kg|g|packet|piece|litre|l)\s*/i, '').trim();
+  const hindiItem = itemText.match(/(?:kg|g|litre|packet|piece|dozen|l)\s+(.+?)\s+took\b/);
+  if (hindiItem) item = hindiItem[1].trim();
+  if (!item) {
+    const took = itemText.match(/(?:took|bought|liya|le)\s+(.+?)\s*(?:\d+\s*(?:rupees?|rs)|$)/);
+    if (took) item = took[1].replace(/^\d+\s*(kg|g|packet|piece|litre|l)\s*/i, '').trim();
+  }
   if (!customer || amount == null) return { type: 'unknown', raw: text };
   return { type: 'sale', customer, item: item || 'item', qty: qtyMatch ? parseFloat(qtyMatch[1]) : 1, unit: qtyMatch ? qtyMatch[2] : '', amount, udhaar: udhaar || !paid };
 }
 function parseCommand(text) {
-  const t = text.toLowerCase().trim();
+  const t = normalizeHindi(text.toLowerCase()).trim();
   if (/^(cancel|delete|undo)/.test(t)) return { type: 'cancel' };
-  if (/paid/.test(t) && /^(.*?)\s+paid/.test(t)) {
-    const m = t.match(/^([a-z]+)\s+paid\s+(\d+)/);
-    if (m) return { type: 'payment', customer: m[1][0].toUpperCase() + m[1].slice(1), amount: parseFloat(m[2]) };
+  if (/paid/.test(t)) {
+    // English order ("Ramesh paid 20") and Hindi order ("Ramesh 20 rupees paid").
+    const name = (t.match(/^([a-z\u0900-\u097F]+)/) || [])[1];
+    if (name) {
+      let amount = null;
+      const dm = t.match(/(\d+(?:\.\d+)?)\s*(?:rupees?|rs)?\s*paid/) || t.match(/paid\s+(\d+(?:\.\d+)?)/);
+      if (dm) amount = parseFloat(dm[1]);
+      if (amount == null) amount = trailingNumberWords(t, 'paid');
+      if (amount == null) {
+        // Amount words after "paid" ("paid twenty rupees").
+        const after = (t.split('paid')[1] || '').trim().split(/\s+/);
+        const run = [];
+        for (const w of after) { if (w in NUM_WORD_VALUES || w === 'hundred' || w === 'thousand') run.push(w); else break; }
+        if (run.length) amount = numberWordsToNum(run.join(' '));
+      }
+      if (amount != null) return { type: 'payment', customer: name[0].toUpperCase() + name.slice(1), amount };
+    }
   }
   if (/how much does|kitna|owe/.test(t)) {
-    const m = t.match(/(?:does\s+)?([a-z]+)\s+owe/);
+    const m = t.match(/(?:does\s+)?([a-z\u0900-\u097F]+)\s+owe/);
     if (m) return { type: 'balance', customer: m[1][0].toUpperCase() + m[1].slice(1) };
   }
   if (/^(no|nahi|nahin)[, ]/.test(t) || /^\d+\s*(rupees?|rs)/.test(t)) {
