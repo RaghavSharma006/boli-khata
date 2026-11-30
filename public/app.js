@@ -6,11 +6,24 @@ const card = document.getElementById('card');
 const langSel = document.getElementById('lang');
 const speakBack = document.getElementById('speakBack');
 
+function pickVoice(lang) {
+  // Best available voice for the language: Chrome's Google voice first
+  // (Google हिन्दी is the natural one), then any exact-lang voice.
+  const vs = speechSynthesis.getVoices();
+  return vs.find(v => v.lang === lang && /google/i.test(v.name))
+    || vs.find(v => v.lang === lang)
+    || vs.find(v => v.lang && v.lang.startsWith(lang.slice(0, 2)))
+    || null;
+}
+
 function say(text) {
   spokenEl.textContent = '🔊 ' + text;
   if (!speakBack.checked || !('speechSynthesis' in window)) return;
   const u = new SpeechSynthesisUtterance(text);
   u.lang = langSel.value;
+  const v = pickVoice(langSel.value);
+  if (v) u.voice = v;
+  u.rate = 1; u.pitch = 1;
   speechSynthesis.cancel();
   speechSynthesis.speak(u);
 }
