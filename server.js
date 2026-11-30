@@ -77,7 +77,7 @@ function balances(db) {
 const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json' };
 function send(res, code, body, type = 'application/json') {
   res.writeHead(code, { 'Content-Type': type });
-  res.end(typeof body === 'string' ? body : JSON.stringify(body));
+  res.end(Buffer.isBuffer(body) ? body : typeof body === 'string' ? body : JSON.stringify(body));
 }
 function readBody(req) {
   return new Promise((resolve) => {
