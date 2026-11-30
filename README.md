@@ -14,6 +14,8 @@ docker compose up
 No extra steps: one command starts the app. Or without Docker: `node server.js`
 (Node 20+, zero dependencies — no `npm install` needed).
 
+No API keys or environment variables are needed — PORT is optional and defaults to 3000.
+
 ## What works in this prototype (verified 29 Nov 2026)
 
 - One big mic button, Hindi / Punjabi / English (browser Web Speech API).
